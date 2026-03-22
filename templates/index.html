@@ -1,0 +1,664 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Factures">
+<title>Extracteur de Factures</title>
+<style>
+  :root {
+    --bg: #F2F2F7;
+    --card: #FFFFFF;
+    --sep: #C6C6C8;
+    --blue: #007AFF;
+    --green: #34C759;
+    --red: #FF3B30;
+    --amber: #FF9500;
+    --label: #000000;
+    --label2: #3C3C43;
+    --label3: #8A8A8E;
+    --safe-top: env(safe-area-inset-top, 44px);
+    --safe-bottom: env(safe-area-inset-bottom, 34px);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+  body { font-family: -apple-system, SF Pro Display, Helvetica, sans-serif;
+         background: var(--bg); color: var(--label);
+         padding-top: var(--safe-top); padding-bottom: var(--safe-bottom);
+         min-height: 100vh; overflow-x: hidden; }
+
+  /* Nav bar */
+  .navbar { position: fixed; top: 0; left: 0; right: 0; z-index: 100;
+            background: rgba(255,255,255,0.85); backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-bottom: 0.5px solid var(--sep);
+            padding: calc(var(--safe-top) + 8px) 20px 12px;
+            display: flex; align-items: center; justify-content: space-between; }
+  .navbar h1 { font-size: 17px; font-weight: 600; }
+  .status-pill { font-size: 12px; font-weight: 500; padding: 4px 12px;
+                 border-radius: 20px; background: #E5F0FF; color: var(--blue); }
+  .status-pill.connected { background: #F0FFF4; color: var(--green); }
+  .status-pill.error { background: #FFF0F0; color: var(--red); }
+
+  /* Tab bar */
+  .tabbar { position: fixed; bottom: 0; left: 0; right: 0; z-index: 100;
+            background: rgba(255,255,255,0.85); backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-top: 0.5px solid var(--sep);
+            padding-bottom: var(--safe-bottom);
+            display: flex; }
+  .tab { flex: 1; display: flex; flex-direction: column; align-items: center;
+         padding: 8px 4px 4px; cursor: pointer; transition: opacity 0.15s;
+         font-size: 10px; color: var(--label3); gap: 2px; }
+  .tab.active { color: var(--blue); }
+  .tab-icon { font-size: 22px; line-height: 1; }
+
+  /* Content */
+  .content { padding-top: calc(var(--safe-top) + 56px); padding-bottom: calc(var(--safe-bottom) + 58px); }
+  .page { display: none; }
+  .page.active { display: block; }
+
+  /* Section headers */
+  .section-header { font-size: 12px; font-weight: 600; color: var(--label3);
+                    text-transform: uppercase; letter-spacing: 0.05em;
+                    padding: 20px 20px 6px; }
+
+  /* Cards */
+  .card { background: var(--card); margin: 0 16px 8px; border-radius: 12px; overflow: hidden; }
+  .card-row { display: flex; align-items: center; padding: 13px 16px;
+              border-bottom: 0.5px solid var(--sep); min-height: 50px; }
+  .card-row:last-child { border-bottom: none; }
+  .card-row label { font-size: 16px; color: var(--label); flex-shrink: 0; min-width: 110px; }
+  .card-row input, .card-row select { flex: 1; font-size: 15px; border: none; outline: none;
+                                       background: transparent; color: var(--label2);
+                                       text-align: right; min-width: 0; }
+  .card-row input::placeholder { color: var(--label3); }
+  .card-row.toggle-row { justify-content: space-between; }
+  .card-row.toggle-row span { font-size: 16px; }
+
+  /* Toggle switch */
+  .toggle { width: 51px; height: 31px; background: #E5E5EA; border-radius: 16px;
+            position: relative; cursor: pointer; transition: background 0.2s; flex-shrink: 0; }
+  .toggle.on { background: var(--green); }
+  .toggle::after { content: ""; position: absolute; width: 27px; height: 27px;
+                   background: white; border-radius: 50%; top: 2px; left: 2px;
+                   transition: transform 0.2s; box-shadow: 0 1px 4px rgba(0,0,0,0.25); }
+  .toggle.on::after { transform: translateX(20px); }
+
+  /* Buttons */
+  .btn { display: block; width: calc(100% - 32px); margin: 8px 16px;
+         padding: 16px; border-radius: 12px; border: none; font-size: 17px;
+         font-weight: 600; cursor: pointer; text-align: center; transition: opacity 0.15s; }
+  .btn:active { opacity: 0.7; }
+  .btn-blue { background: var(--blue); color: white; }
+  .btn-green { background: var(--green); color: white; }
+  .btn-red { background: var(--red); color: white; }
+  .btn-gray { background: #E5E5EA; color: var(--label); }
+  .btn:disabled { opacity: 0.4; }
+
+  /* Loader */
+  .loader { text-align: center; padding: 32px; color: var(--label3); font-size: 15px; }
+  .spinner { width: 32px; height: 32px; border: 3px solid #E5E5EA;
+             border-top-color: var(--blue); border-radius: 50%;
+             animation: spin 0.8s linear infinite; margin: 0 auto 12px; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  /* Facture list */
+  .facture-item { padding: 14px 16px; border-bottom: 0.5px solid var(--sep);
+                  display: flex; align-items: flex-start; gap: 12px; cursor: pointer; }
+  .facture-item:last-child { border-bottom: none; }
+  .facture-check { width: 26px; height: 26px; border-radius: 50%; border: 2px solid var(--sep);
+                   display: flex; align-items: center; justify-content: center;
+                   flex-shrink: 0; margin-top: 2px; transition: all 0.15s; }
+  .facture-check.checked { background: var(--blue); border-color: var(--blue); color: white; font-size: 14px; }
+  .facture-info { flex: 1; min-width: 0; }
+  .facture-sujet { font-size: 15px; font-weight: 500; white-space: nowrap;
+                   overflow: hidden; text-overflow: ellipsis; }
+  .facture-exp { font-size: 13px; color: var(--label3); margin-top: 2px; }
+  .facture-date { font-size: 12px; color: var(--label3); margin-top: 2px; }
+  .facture-badge { font-size: 11px; font-weight: 600; padding: 2px 8px; border-radius: 20px;
+                   flex-shrink: 0; margin-top: 4px; }
+  .badge-new  { background: #F0FFF4; color: #248A3D; }
+  .badge-old  { background: #FFFBF0; color: #7B4800; }
+  .badge-pj   { background: #E5F0FF; color: var(--blue); font-size: 10px;
+                padding: 2px 6px; border-radius: 10px; }
+
+  /* Note */
+  .note { margin: 0 16px 8px; padding: 12px 16px; background: #FFF9EC;
+          border-radius: 10px; font-size: 13px; color: #7B4800; line-height: 1.5; }
+
+  /* Result header */
+  .result-header { display: flex; justify-content: space-between; align-items: center;
+                   padding: 12px 20px 8px; }
+  .result-count { font-size: 15px; font-weight: 500; }
+  .sel-all { font-size: 14px; color: var(--blue); cursor: pointer; }
+
+  /* Hist item */
+  .hist-item { padding: 12px 16px; border-bottom: 0.5px solid var(--sep); }
+  .hist-item:last-child { border-bottom: none; }
+  .hist-sujet { font-size: 14px; font-weight: 500; }
+  .hist-meta  { font-size: 12px; color: var(--label3); margin-top: 3px; }
+
+  /* Toast */
+  .toast { position: fixed; bottom: calc(var(--safe-bottom) + 70px); left: 50%;
+           transform: translateX(-50%) translateY(20px); opacity: 0;
+           background: rgba(0,0,0,0.8); color: white; padding: 10px 20px;
+           border-radius: 20px; font-size: 14px; transition: all 0.3s;
+           pointer-events: none; white-space: nowrap; z-index: 999; }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  /* Progress bar */
+  .progress-bar { height: 4px; background: #E5E5EA; border-radius: 2px; margin: 0 16px 12px; overflow: hidden; }
+  .progress-fill { height: 100%; background: var(--blue); border-radius: 2px;
+                   transition: width 0.3s; width: 0%; }
+  .progress-fill.indeterminate { animation: progress-anim 1.5s ease-in-out infinite; width: 40%; }
+  @keyframes progress-anim { 0%{transform:translateX(-100%)} 100%{transform:translateX(350%)} }
+</style>
+</head>
+<body>
+
+<!-- Navbar -->
+<div class="navbar">
+  <h1>Factures</h1>
+  <div class="status-pill" id="status-pill">Non connecte</div>
+</div>
+
+<!-- Pages -->
+<div class="content">
+
+  <!-- PAGE CONNEXION -->
+  <div class="page active" id="page-connexion">
+    <div style="height:16px"></div>
+    <div style="padding:0 20px 16px">
+      <div style="font-size:28px;font-weight:700;margin-bottom:4px">Connexion</div>
+      <div style="font-size:15px;color:var(--label3)">Connectez-vous a votre boite email</div>
+    </div>
+
+    <div class="card">
+      <div class="card-row">
+        <label>Email</label>
+        <input type="email" id="inp-email" placeholder="vous@gmail.com" autocomplete="email">
+      </div>
+      <div class="card-row">
+        <label>Mot de passe</label>
+        <input type="password" id="inp-mdp" placeholder="••••••••••••••••" autocomplete="current-password">
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-row toggle-row">
+        <span>Sauvegarder le mot de passe</span>
+        <div class="toggle on" id="tog-save" onclick="toggleEl(this)"></div>
+      </div>
+    </div>
+
+    <div class="note">Gmail : utilisez un mot de passe d'application (16 caracteres) depuis myaccount.google.com → Securite → Mots de passe des applications</div>
+
+    <button class="btn btn-blue" id="btn-connecter" onclick="connecter()">Se connecter</button>
+    <button class="btn btn-gray" style="color:var(--red)" onclick="deconnecter()">Se deconnecter</button>
+
+    <div id="conn-msg" style="text-align:center;padding:12px;font-size:14px;color:var(--label3)"></div>
+  </div>
+
+  <!-- PAGE RECHERCHE -->
+  <div class="page" id="page-recherche">
+    <div style="height:16px"></div>
+    <div style="padding:0 20px 16px">
+      <div style="font-size:28px;font-weight:700;margin-bottom:4px">Rechercher</div>
+      <div style="font-size:15px;color:var(--label3)" id="resume-cfg">Chargement...</div>
+    </div>
+
+    <div class="section-header">Filtres rapides</div>
+    <div class="card">
+      <div class="card-row">
+        <label>Expediteur</label>
+        <input type="text" id="filtre-exp" placeholder="Rogers, Bell...">
+      </div>
+      <div class="card-row">
+        <label>Debut</label>
+        <input type="date" id="filtre-debut">
+      </div>
+      <div class="card-row">
+        <label>Fin</label>
+        <input type="date" id="filtre-fin">
+      </div>
+    </div>
+
+    <div class="section-header">Pieces jointes</div>
+    <div class="card">
+      <div class="card-row toggle-row">
+        <span>Avec PJ seulement</span>
+        <div class="toggle" id="tog-pj" onclick="toggleEl(this)"></div>
+      </div>
+    </div>
+
+    <div class="progress-bar" id="prog-bar" style="display:none">
+      <div class="progress-fill indeterminate" id="prog-fill"></div>
+    </div>
+
+    <button class="btn btn-blue" id="btn-rechercher" onclick="rechercher()">Lancer la recherche</button>
+    <div id="rech-msg" style="text-align:center;padding:8px;font-size:14px;color:var(--label3)"></div>
+  </div>
+
+  <!-- PAGE RESULTATS -->
+  <div class="page" id="page-resultats">
+    <div class="result-header">
+      <div class="result-count" id="res-count">Aucun resultat</div>
+      <div class="sel-all" onclick="selAll(true)">Tout selectionner</div>
+    </div>
+
+    <div class="card" id="liste-factures">
+      <div class="loader">Lancez une recherche d'abord</div>
+    </div>
+
+    <div style="height:12px"></div>
+    <button class="btn btn-green" id="btn-telecharger" onclick="telecharger()" disabled>
+      Telecharger la selection
+    </button>
+    <button class="btn btn-gray" style="font-size:14px" onclick="selAll(false)">Tout deselectionner</button>
+  </div>
+
+  <!-- PAGE HISTORIQUE -->
+  <div class="page" id="page-historique">
+    <div style="padding:20px 20px 12px;display:flex;justify-content:space-between;align-items:center">
+      <div style="font-size:22px;font-weight:700">Historique</div>
+      <div style="font-size:15px;color:var(--red);cursor:pointer" onclick="effacerHist()">Effacer</div>
+    </div>
+    <div class="card" id="liste-hist">
+      <div class="loader">Chargement...</div>
+    </div>
+  </div>
+
+  <!-- PAGE CONFIG -->
+  <div class="page" id="page-config">
+    <div style="height:16px"></div>
+    <div style="padding:0 20px 12px">
+      <div style="font-size:28px;font-weight:700">Configuration</div>
+    </div>
+
+    <div class="section-header">Compagnie</div>
+    <div class="card">
+      <div class="card-row"><label>Compagnie</label><input type="text" id="cfg-comp" placeholder="Mon entreprise"></div>
+      <div class="card-row"><label>Comptable</label><input type="email" id="cfg-cptb" placeholder="comptable@..."></div>
+    </div>
+
+    <div class="section-header">Dossier</div>
+    <div class="card">
+      <div class="card-row"><label>Sous-dossier</label><input type="text" id="cfg-nom" placeholder="Factures_{date}"></div>
+    </div>
+    <div style="padding:4px 20px 0;font-size:12px;color:var(--label3)">{date} = date du jour automatique</div>
+
+    <div class="section-header">Mots-cles</div>
+    <div class="card">
+      <div class="card-row"><label>Mots-cles</label><input type="text" id="cfg-mots" placeholder="facture, invoice..."></div>
+    </div>
+    <div style="padding:4px 20px 0;font-size:12px;color:var(--label3)">Separes par des virgules</div>
+
+    <div class="section-header">Options</div>
+    <div class="card">
+      <div class="card-row toggle-row">
+        <span>Email au comptable</span>
+        <div class="toggle on" id="tog-email" onclick="toggleEl(this)"></div>
+      </div>
+      <div class="card-row toggle-row">
+        <span>Filtrer par ma compagnie</span>
+        <div class="toggle" id="tog-comp" onclick="toggleEl(this)"></div>
+      </div>
+    </div>
+
+    <button class="btn btn-green" onclick="sauvegarderConfig()">Sauvegarder</button>
+    <div style="height:16px"></div>
+  </div>
+
+</div>
+
+<!-- Tab bar -->
+<div class="tabbar">
+  <div class="tab active" onclick="showPage('connexion',this)">
+    <div class="tab-icon">🔑</div><div>Connexion</div>
+  </div>
+  <div class="tab" onclick="showPage('recherche',this)">
+    <div class="tab-icon">🔍</div><div>Recherche</div>
+  </div>
+  <div class="tab" onclick="showPage('resultats',this)">
+    <div class="tab-icon">📋</div><div>Resultats</div>
+  </div>
+  <div class="tab" onclick="showPage('historique',this)">
+    <div class="tab-icon">🕐</div><div>Historique</div>
+  </div>
+  <div class="tab" onclick="showPage('config',this)">
+    <div class="tab-icon">⚙️</div><div>Config</div>
+  </div>
+</div>
+
+<!-- Toast -->
+<div class="toast" id="toast"></div>
+
+<script>
+let factures = [];
+let selectionIds = new Set();
+
+// ── Navigation ────────────────────────────────────────────────────────────
+function showPage(name, tabEl) {
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-'+name).classList.add('active');
+  if (tabEl) tabEl.classList.add('active');
+  if (name === 'historique') chargerHistorique();
+  if (name === 'recherche') majResume();
+  if (name === 'config') chargerConfig();
+}
+
+// ── Toggle ────────────────────────────────────────────────────────────────
+function toggleEl(el) {
+  el.classList.toggle('on');
+}
+function toggleVal(id) { return document.getElementById(id).classList.contains('on'); }
+
+// ── Toast ─────────────────────────────────────────────────────────────────
+function toast(msg, dur=2500) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), dur);
+}
+
+// ── Statut ────────────────────────────────────────────────────────────────
+async function checkStatut() {
+  try {
+    const r = await fetch('/api/statut');
+    const d = await r.json();
+    const pill = document.getElementById('status-pill');
+    if (d.connecte) {
+      pill.textContent = d.email.split('@')[0];
+      pill.className = 'status-pill connected';
+    } else {
+      pill.textContent = 'Non connecte';
+      pill.className = 'status-pill';
+    }
+    return d.connecte;
+  } catch(e) { return false; }
+}
+
+// ── Connexion ─────────────────────────────────────────────────────────────
+async function connecter() {
+  const em  = document.getElementById('inp-email').value.trim();
+  const mdp = document.getElementById('inp-mdp').value.replace(/ /g,'');
+  const sauver = toggleVal('tog-save');
+  if (!em || !mdp) { toast('Entrez votre email et mot de passe'); return; }
+
+  const btn = document.getElementById('btn-connecter');
+  btn.disabled = true; btn.textContent = 'Connexion...';
+  document.getElementById('conn-msg').textContent = '';
+
+  try {
+    const r = await fetch('/api/connecter', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({email:em, mdp:mdp, sauver:sauver})
+    });
+    const d = await r.json();
+    if (d.ok) {
+      toast('Connecte : '+d.email);
+      document.getElementById('conn-msg').textContent = '';
+      checkStatut();
+    } else {
+      document.getElementById('conn-msg').textContent = d.erreur;
+      document.getElementById('conn-msg').style.color = 'var(--red)';
+    }
+  } catch(e) {
+    document.getElementById('conn-msg').textContent = 'Erreur reseau : '+e;
+  }
+  btn.disabled = false; btn.textContent = 'Se connecter';
+}
+
+async function deconnecter() {
+  await fetch('/api/connecter', {method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body: JSON.stringify({email:'',mdp:'',sauver:false})});
+  checkStatut();
+  toast('Deconnecte');
+}
+
+// ── Resume config ─────────────────────────────────────────────────────────
+async function majResume() {
+  try {
+    const r = await fetch('/api/config');
+    const cfg = await r.json();
+    const em  = cfg.email_recherche || '—';
+    const deb = cfg.date_debut || 'debut';
+    const fin = cfg.date_fin || "aujourd'hui";
+    document.getElementById('resume-cfg').textContent =
+      em + ' · ' + deb + ' → ' + fin;
+    document.getElementById('filtre-debut').value = cfg.date_debut || '';
+    document.getElementById('filtre-fin').value   = cfg.date_fin   || '';
+    document.getElementById('filtre-exp').value   = cfg.filtre_expediteur || '';
+  } catch(e) {}
+}
+
+// ── Recherche ─────────────────────────────────────────────────────────────
+async function rechercher() {
+  const connecte = await checkStatut();
+  if (!connecte) { toast('Connectez-vous d\'abord'); showPage('connexion'); return; }
+
+  // Sauvegarder filtres rapides
+  const cfg = {
+    date_debut: document.getElementById('filtre-debut').value,
+    date_fin:   document.getElementById('filtre-fin').value,
+    filtre_expediteur: document.getElementById('filtre-exp').value,
+    filtre_pj:  toggleVal('tog-pj') ? 'avec_pj' : 'tous'
+  };
+  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)});
+
+  const btn = document.getElementById('btn-rechercher');
+  const prog = document.getElementById('prog-bar');
+  const msg  = document.getElementById('rech-msg');
+  btn.disabled = true; btn.textContent = 'Recherche...';
+  prog.style.display = 'block'; msg.textContent = 'Analyse de votre boite email...';
+
+  try {
+    const r = await fetch('/api/rechercher',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});
+    const d = await r.json();
+    if (d.ok) {
+      factures = d.resultats; selectionIds = new Set();
+      afficherResultats();
+      msg.textContent = d.total + ' facture(s) trouvee(s)';
+      msg.style.color = 'var(--green)';
+      showPage('resultats', document.querySelectorAll('.tab')[2]);
+    } else {
+      msg.textContent = d.erreur; msg.style.color = 'var(--red)';
+    }
+  } catch(e) { msg.textContent = 'Erreur : '+e; msg.style.color='var(--red)'; }
+
+  btn.disabled=false; btn.textContent='Lancer la recherche'; prog.style.display='none';
+}
+
+// ── Resultats ─────────────────────────────────────────────────────────────
+function afficherResultats() {
+  const liste = document.getElementById('liste-factures');
+  const nb_n  = factures.filter(f=>!f.deja).length;
+  const nb_d  = factures.filter(f=>f.deja).length;
+  document.getElementById('res-count').textContent =
+    factures.length + ' facture(s) : ' + nb_n + ' nouvelle(s), ' + nb_d + ' deja envoyee(s)';
+
+  if (factures.length === 0) {
+    liste.innerHTML = '<div class="loader">Aucune facture trouvee</div>';
+    document.getElementById('btn-telecharger').disabled = true;
+    return;
+  }
+
+  // Auto-selectionner les nouvelles
+  factures.filter(f=>!f.deja).forEach(f => selectionIds.add(f.id));
+
+  liste.innerHTML = factures.map(f => `
+    <div class="facture-item" onclick="toggleFacture('${f.id}',this)" data-id="${f.id}">
+      <div class="facture-check ${selectionIds.has(f.id)?'checked':''}">
+        ${selectionIds.has(f.id)?'✓':''}
+      </div>
+      <div class="facture-info">
+        <div class="facture-sujet">${f.sujet}</div>
+        <div class="facture-exp">${f.expediteur.replace(/<.*>/,'').trim()}</div>
+        <div class="facture-date">${f.date} ${f.nb_pj>0?'<span class="badge-pj">'+f.nb_pj+' PDF</span>':''}</div>
+      </div>
+      <div class="facture-badge ${f.deja?'badge-old':'badge-new'}">${f.deja?'Deja envoye':'NOUVEAU'}</div>
+    </div>`).join('');
+
+  document.getElementById('btn-telecharger').disabled = selectionIds.size === 0;
+}
+
+function toggleFacture(id, el) {
+  if (selectionIds.has(id)) { selectionIds.delete(id); }
+  else { selectionIds.add(id); }
+  const check = el.querySelector('.facture-check');
+  check.classList.toggle('checked', selectionIds.has(id));
+  check.textContent = selectionIds.has(id) ? '✓' : '';
+  document.getElementById('btn-telecharger').disabled = selectionIds.size === 0;
+}
+
+function selAll(etat) {
+  selectionIds = etat ? new Set(factures.map(f=>f.id)) : new Set();
+  afficherResultats();
+}
+
+// ── Telecharger ───────────────────────────────────────────────────────────
+async function telecharger() {
+  if (selectionIds.size === 0) { toast('Selectionnez des factures'); return; }
+
+  const doublons = factures.filter(f => selectionIds.has(f.id) && f.deja);
+  if (doublons.length > 0) {
+    if (!confirm(doublons.length + ' facture(s) deja envoyee(s). Inclure quand meme ?')) {
+      doublons.forEach(f => selectionIds.delete(f.id));
+      if (selectionIds.size === 0) return;
+    }
+  }
+
+  const btn = document.getElementById('btn-telecharger');
+  btn.disabled = true; btn.textContent = 'Telechargement...';
+
+  try {
+    const r = await fetch('/api/telecharger', {
+      method:'POST', headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ids: Array.from(selectionIds)})
+    });
+    if (r.ok) {
+      const blob = await r.blob();
+      const url  = URL.createObjectURL(blob);
+      const a    = document.createElement('a');
+      a.href = url; a.download = 'Factures_'+new Date().toISOString().slice(0,10)+'.zip';
+      document.body.appendChild(a); a.click();
+      document.body.removeChild(a); URL.revokeObjectURL(url);
+      toast('Factures telechargees !', 3000);
+    } else {
+      const d = await r.json();
+      toast('Erreur : '+(d.erreur||'inconnue'));
+    }
+  } catch(e) { toast('Erreur : '+e); }
+
+  btn.disabled=false; btn.textContent='Telecharger la selection';
+}
+
+// ── Historique ────────────────────────────────────────────────────────────
+async function chargerHistorique() {
+  const liste = document.getElementById('liste-hist');
+  try {
+    const r = await fetch('/api/historique');
+    const items = await r.json();
+    if (items.length === 0) {
+      liste.innerHTML='<div class="loader">Aucun envoi enregistre</div>'; return;
+    }
+    liste.innerHTML = items.map(i=>`
+      <div class="hist-item">
+        <div class="hist-sujet">${i.sujet||'—'}</div>
+        <div class="hist-meta">${i.expediteur||''} · ${i.date_envoi||''} · ${i.fichier||''}</div>
+      </div>`).join('');
+  } catch(e) { liste.innerHTML='<div class="loader">Erreur de chargement</div>'; }
+}
+
+async function effacerHist() {
+  if (!confirm('Effacer tout l\'historique ?')) return;
+  await fetch('/api/historique/effacer',{method:'POST'});
+  chargerHistorique(); toast('Historique efface');
+}
+
+// ── Config ────────────────────────────────────────────────────────────────
+async function chargerConfig() {
+  try {
+    const r = await fetch('/api/config');
+    const c = await r.json();
+    document.getElementById('cfg-comp').value = c.nom_compagnie||'';
+    document.getElementById('cfg-cptb').value = c.email_comptable||'';
+    document.getElementById('cfg-nom').value  = c.nom_dossier||'Factures_{date}';
+    document.getElementById('cfg-mots').value = (c.mots_cles||[]).join(', ');
+    if (c.envoyer_email) document.getElementById('tog-email').classList.add('on');
+    else document.getElementById('tog-email').classList.remove('on');
+    if (c.filtre_compagnie) document.getElementById('tog-comp').classList.add('on');
+    else document.getElementById('tog-comp').classList.remove('on');
+  } catch(e) {}
+}
+
+async function sauvegarderConfig() {
+  const cfg = {
+    nom_compagnie:    document.getElementById('cfg-comp').value.trim(),
+    email_comptable:  document.getElementById('cfg-cptb').value.trim(),
+    nom_dossier:      document.getElementById('cfg-nom').value.trim(),
+    mots_cles:        document.getElementById('cfg-mots').value.split(',').map(m=>m.trim()).filter(Boolean),
+    envoyer_email:    toggleVal('tog-email'),
+    filtre_compagnie: toggleVal('tog-comp'),
+  };
+  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(cfg)});
+  toast('Configuration sauvegardee');
+}
+
+// ── Init ──────────────────────────────────────────────────────────────────
+checkStatut();
+majResume();
+
+// ── App Login ─────────────────────────────────────────────────────────────
+async function appLogin() {
+  const pwd = document.getElementById('app-password').value;
+  const r   = await fetch('/api/login',{method:'POST',
+    headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({password:pwd})});
+  const d = await r.json();
+  if (d.ok) {
+    document.getElementById('login-overlay').style.display='none';
+    checkStatut(); majResume();
+  } else {
+    document.getElementById('login-err').textContent = d.erreur;
+    document.getElementById('app-password').value='';
+  }
+}
+
+async function checkAppLogin() {
+  const r = await fetch('/api/statut');
+  const d = await r.json();
+  if (d.logged) {
+    document.getElementById('login-overlay').style.display='none';
+  }
+}
+checkAppLogin();
+
+</script>
+
+<!-- Login overlay -->
+<div id="login-overlay" style="position:fixed;inset:0;z-index:9999;background:var(--bg);
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:32px;padding-top:calc(var(--safe-top)+32px)">
+  <div style="font-size:48px;margin-bottom:16px">📄</div>
+  <div style="font-size:28px;font-weight:700;margin-bottom:8px">Factures</div>
+  <div style="font-size:15px;color:var(--label3);margin-bottom:32px;text-align:center">
+    Entrez le mot de passe pour acceder
+  </div>
+  <div style="width:100%;max-width:320px">
+    <div class="card" style="margin:0 0 16px">
+      <div class="card-row">
+        <label>Mot de passe</label>
+        <input type="password" id="app-password" placeholder="••••••••"
+               style="text-align:right" onkeydown="if(event.key==='Enter')appLogin()">
+      </div>
+    </div>
+    <button class="btn btn-blue" onclick="appLogin()" style="margin:0">Entrer</button>
+    <div id="login-err" style="text-align:center;color:var(--red);font-size:14px;padding:10px"></div>
+  </div>
+</div>
+</body>
+</html>
